@@ -28,8 +28,13 @@ class ScrollAndLikeAction @Inject constructor(private val adapter: Accessibility
             if (adapter.exists(InstagramSelectors.like) && likes < likesLimit) {
                 if (!dryRun) {
                     if (!adapter.click(InstagramSelectors.like, false)) return ActionResult.NeedsUser("Like control could not be activated")
-                    delay(500)
-                    if (!adapter.exists(InstagramSelectors.unlike)) return ActionResult.NeedsUser("Like result could not be verified")
+                    val verified = withTimeoutOrNull(2_500) {
+                        while (adapter.exists(InstagramSelectors.like) &&
+                            !adapter.exists(InstagramSelectors.unlike) &&
+                            !adapter.isSelected(InstagramSelectors.like)) delay(150)
+                        true
+                    } ?: false
+                    if (!verified) return ActionResult.NeedsUser("Like result could not be verified")
                 }
                 likes++
             }

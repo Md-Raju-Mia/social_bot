@@ -58,7 +58,10 @@ object InstagramSelectors {
         viewIds = setOf("com.instagram.android:id/row_feed_button_like", "com.instagram.android:id/like_button"),
         descriptions = setOf("like", "like button", "লাইক", "লাইক বাটন"), clickable = true, exactDescription = true
     )
-    val unlike = NodeSelector(descriptions = setOf("unlike", "লাইক সরান"), clickable = true, exactDescription = true)
+    val unlike = NodeSelector(
+        descriptions = setOf("unlike", "unlike button", "remove like", "লাইক সরান", "লাইক সরানোর বাটন"),
+        clickable = true, exactDescription = true
+    )
     val homeTab = NodeSelector(descriptions = setOf("home", "হোম"), clickable = true, exactDescription = true)
     val homeSignals = setOf("home", "search and explore", "new post", "reels", "profile", "হোম", "রিলস", "প্রোফাইল")
     val otpSignals = setOf("enter security code", "confirmation code", "two-factor authentication", "কোড লিখুন", "নিরাপত্তা কোড")

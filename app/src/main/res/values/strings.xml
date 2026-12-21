@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Instagram Task Assistant</string>
+    <string name="accessibility_service_description">Controls only the official Instagram app for tasks you explicitly start. It reads Instagram screen labels and can tap or type. It never bypasses verification.</string>
+</resources>

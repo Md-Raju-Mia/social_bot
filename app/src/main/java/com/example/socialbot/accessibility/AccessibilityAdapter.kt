@@ -1,0 +1,121 @@
+package com.example.socialbot.accessibility
+
+import android.os.Bundle
+import android.view.accessibility.AccessibilityNodeInfo
+import com.example.socialbot.domain.ScreenType
+
+data class NodeSelector(
+    val viewIds: Set<String> = emptySet(),
+    val texts: Set<String> = emptySet(),
+    val descriptions: Set<String> = emptySet(),
+    val classNames: Set<String> = emptySet(),
+    val editable: Boolean? = null,
+    val clickable: Boolean? = null
+)
+
+/** All Instagram-version/localization-sensitive selectors live here. */
+object InstagramSelectors {
+    val username = NodeSelector(
+        viewIds = setOf("com.instagram.android:id/login_username", "com.instagram.android:id/login_username_input"),
+        texts = setOf("phone number, username, or email", "username, email or mobile number", "ফোন নম্বর, ইউজারনেম বা ইমেইল"),
+        classNames = setOf("android.widget.EditText"), editable = true
+    )
+    val password = NodeSelector(
+        viewIds = setOf("com.instagram.android:id/password", "com.instagram.android:id/login_password_input"),
+        texts = setOf("password", "পাসওয়ার্ড"), classNames = setOf("android.widget.EditText"), editable = true
+    )
+    val loginButton = NodeSelector(
+        viewIds = setOf("com.instagram.android:id/button_text", "com.instagram.android:id/log_in_button"),
+        texts = setOf("log in", "login", "লগ ইন"), clickable = true
+    )
+    val otp = NodeSelector(
+        texts = setOf("security code", "confirmation code", "enter code", "নিরাপত্তা কোড", "কোড লিখুন"),
+        classNames = setOf("android.widget.EditText"), editable = true
+    )
+    val continueButton = NodeSelector(
+        texts = setOf("continue", "confirm", "next", "চালিয়ে যান", "নিশ্চিত করুন"), clickable = true
+    )
+    val homeSignals = setOf("home", "search and explore", "new post", "reels", "profile", "হোম", "রিলস", "প্রোফাইল")
+    val otpSignals = setOf("enter security code", "confirmation code", "two-factor authentication", "কোড লিখুন", "নিরাপত্তা কোড")
+    val securitySignals = setOf("captcha", "suspicious login", "approve login", "confirm it's you", "biometric", "choose an account", "challenge required")
+}
+
+interface AccessibilityAdapter {
+    fun isConnected(): Boolean
+    fun activePackage(): String?
+    fun detectScreen(): ScreenType
+    fun setText(selector: NodeSelector, text: CharArray, dryRun: Boolean): Boolean
+    fun click(selector: NodeSelector, dryRun: Boolean): Boolean
+}
+
+class AndroidAccessibilityAdapter : AccessibilityAdapter {
+    @Volatile private var service: InstagramAccessibilityService? = null
+    fun attach(value: InstagramAccessibilityService) { service = value }
+    fun detach(value: InstagramAccessibilityService) { if (service === value) service = null }
+    override fun isConnected() = service != null
+    override fun activePackage() = service?.rootInActiveWindow?.packageName?.toString()
+
+    override fun detectScreen(): ScreenType {
+        val root = service?.rootInActiveWindow ?: return ScreenType.UNKNOWN
+        if (root.packageName?.toString() != INSTAGRAM_PACKAGE) return ScreenType.UNKNOWN
+        val nodes = flatten(root)
+        val corpus = nodes.flatMap { listOfNotNull(it.text?.toString(), it.contentDescription?.toString()) }
+            .joinToString(" ").lowercase()
+        if (InstagramSelectors.securitySignals.any(corpus::contains)) return ScreenType.SECURITY_CHECK
+        val hasOtpEdit = nodes.any { matches(it, InstagramSelectors.otp) }
+        if (hasOtpEdit || InstagramSelectors.otpSignals.any(corpus::contains)) return ScreenType.OTP
+        val hasPassword = nodes.any { matches(it, InstagramSelectors.password) }
+        val hasLogin = nodes.any { matches(it, InstagramSelectors.loginButton) }
+        if (hasPassword && hasLogin) return ScreenType.LOGIN
+        val homeScore = InstagramSelectors.homeSignals.count(corpus::contains)
+        return if (homeScore >= 2) ScreenType.HOME else ScreenType.UNKNOWN
+    }
+
+    override fun setText(selector: NodeSelector, text: CharArray, dryRun: Boolean): Boolean {
+        val node = find(selector) ?: return false
+        if (dryRun) return true
+        val value = text.concatToString()
+        return try {
+            node.performAction(AccessibilityNodeInfo.ACTION_FOCUS) &&
+                node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+                })
+        } finally { /* String lifetime is bounded to this call; never logged or persisted. */ }
+    }
+
+    override fun click(selector: NodeSelector, dryRun: Boolean): Boolean {
+        var node = find(selector) ?: return false
+        while (!node.isClickable && node.parent != null) node = node.parent
+        return dryRun || (node.isEnabled && node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+    }
+
+    private fun find(selector: NodeSelector): AccessibilityNodeInfo? =
+        service?.rootInActiveWindow?.let(::flatten)?.firstOrNull { matches(it, selector) }
+
+    private fun flatten(root: AccessibilityNodeInfo): List<AccessibilityNodeInfo> {
+        val result = ArrayList<AccessibilityNodeInfo>()
+        val queue = ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
+        while (queue.isNotEmpty() && result.size < 1000) {
+            val node = queue.removeFirst(); result += node
+            repeat(node.childCount) { index -> node.getChild(index)?.let(queue::addLast) }
+        }
+        return result
+    }
+
+    private fun matches(node: AccessibilityNodeInfo, selector: NodeSelector): Boolean {
+        val id = node.viewIdResourceName.orEmpty()
+        val text = node.text?.toString()?.trim()?.lowercase().orEmpty()
+        val description = node.contentDescription?.toString()?.trim()?.lowercase().orEmpty()
+        val className = node.className?.toString().orEmpty()
+        val identityMatch =
+            (selector.viewIds.isNotEmpty() && id in selector.viewIds) ||
+            (selector.texts.isNotEmpty() && selector.texts.any { text == it || text.contains(it) }) ||
+            (selector.descriptions.isNotEmpty() && selector.descriptions.any { description == it || description.contains(it) })
+        val structuralMatch = selector.classNames.isEmpty() || className in selector.classNames
+        return identityMatch && structuralMatch &&
+            (selector.editable == null || node.isEditable == selector.editable) &&
+            (selector.clickable == null || node.isClickable == selector.clickable || node.parent?.isClickable == selector.clickable)
+    }
+
+    companion object { const val INSTAGRAM_PACKAGE = "com.instagram.android" }
+}

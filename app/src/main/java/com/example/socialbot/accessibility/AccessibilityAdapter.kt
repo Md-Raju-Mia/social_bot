@@ -126,13 +126,13 @@ class AndroidAccessibilityAdapter : AccessibilityAdapter {
         if (dryRun) return true
         val bounds = Rect().also(root::getBoundsInScreen)
         if (bounds.width() <= 0 || bounds.height() <= 0) return false
-        val x = bounds.exactCenterX()
+        val x = bounds.left + bounds.width() * 0.62f
         val path = Path().apply {
-            moveTo(x, bounds.top + bounds.height() * 0.78f)
-            lineTo(x, bounds.top + bounds.height() * 0.32f)
+            moveTo(x, bounds.top + bounds.height() * 0.84f)
+            lineTo(x, bounds.top + bounds.height() * 0.20f)
         }
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 450))
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 700))
             .build()
         return service?.dispatchGesture(gesture, null, null) == true
     }

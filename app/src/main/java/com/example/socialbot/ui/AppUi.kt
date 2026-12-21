@@ -134,7 +134,7 @@ private fun DashboardScreen(vm: DashboardViewModel) {
         Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(confirmed, { confirmed = it }); Text("Confirm this limited batch") }
         Button(
             enabled = confirmed && (maxPosts.toIntOrNull() ?: 0) in 1..20 && (maxLikes.toIntOrNull() ?: -1) in 0..(maxPosts.toIntOrNull() ?: 0),
-            onClick = { vm.scrollAndLike(maxPosts.toInt(), maxLikes.toInt(), 2_500, dryRun); confirmed = false }
+            onClick = { vm.scrollAndLike(maxPosts.toInt(), maxLikes.toInt(), 2_500, dryRun) }
         ) { Text("Run Scroll & Like") }
         OutlinedButton(onClick = vm::stop) { Text("Stop") }
         Button(onClick = vm::emergencyStop, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text("EMERGENCY STOP") }

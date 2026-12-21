@@ -14,6 +14,7 @@ import com.example.socialbot.accessibility.AndroidAccessibilityAdapter.Companion
 import com.example.socialbot.accessibility.InstagramSelectors
 import com.example.socialbot.automation.actions.ActionResult
 import com.example.socialbot.automation.actions.OpenProfileAction
+import com.example.socialbot.automation.actions.ScrollAndLikeAction
 import com.example.socialbot.data.ActivityLogRepository
 import com.example.socialbot.domain.*
 import com.example.socialbot.security.CredentialVault
@@ -42,7 +43,8 @@ class AutomationController @Inject constructor(
     private val adapter: AccessibilityAdapter,
     private val vault: CredentialVault,
     private val logs: ActivityLogRepository,
-    private val openProfileAction: OpenProfileAction
+    private val openProfileAction: OpenProfileAction,
+    private val scrollAndLikeAction: ScrollAndLikeAction
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val startMutex = Mutex()
@@ -66,6 +68,13 @@ class AutomationController @Inject constructor(
         scope.launch { startMutex.withLock {
             if (job?.isActive == true) return@withLock
             job = scope.launch { runTask(AutomationTask(UUID.randomUUID().toString(), TaskType.OPEN_PROFILE, dryRun, normalized)) }
+        } }
+    }
+
+    fun scrollAndLike(maxPosts: Int, maxLikes: Int, delayMs: Long, dryRun: Boolean) {
+        scope.launch { startMutex.withLock {
+            if (job?.isActive == true) return@withLock
+            job = scope.launch { runTask(AutomationTask(UUID.randomUUID().toString(), TaskType.SCROLL_AND_LIKE, dryRun, maxPosts = maxPosts, maxLikes = maxLikes, delayMs = delayMs)) }
         } }
     }
 
@@ -171,6 +180,15 @@ class AutomationController @Inject constructor(
         when (task.type) {
             TaskType.LOGIN_CHECK -> complete(task, "Phase 1 login check completed")
             TaskType.OPEN_PROFILE -> executeOpenProfile(task)
+            TaskType.SCROLL_AND_LIKE -> executeScrollAndLike(task)
+        }
+    }
+
+    private suspend fun executeScrollAndLike(task: AutomationTask) {
+        move(AutomationEvent.BeginTask, task, "Checking feed posts")
+        when (val result = scrollAndLikeAction.execute(task.maxPosts, task.maxLikes, task.delayMs, task.dryRun)) {
+            is ActionResult.Success -> complete(task, result.message)
+            is ActionResult.NeedsUser -> needsUser(task, result.message)
         }
     }
 

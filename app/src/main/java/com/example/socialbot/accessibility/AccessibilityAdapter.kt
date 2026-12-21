@@ -11,7 +11,8 @@ data class NodeSelector(
     val classNames: Set<String> = emptySet(),
     val editable: Boolean? = null,
     val clickable: Boolean? = null,
-    val exactText: Boolean = false
+    val exactText: Boolean = false,
+    val exactDescription: Boolean = false
 )
 
 /** All Instagram-version/localization-sensitive selectors live here. */
@@ -50,6 +51,9 @@ object InstagramSelectors {
         texts = setOf("follow", "following", "message", "edit profile", "ফলো", "মেসেজ", "প্রোফাইল এডিট করুন"),
         clickable = true
     )
+    val like = NodeSelector(descriptions = setOf("like", "লাইক"), clickable = true, exactDescription = true)
+    val unlike = NodeSelector(descriptions = setOf("unlike", "লাইক সরান"), clickable = true, exactDescription = true)
+    val homeTab = NodeSelector(descriptions = setOf("home", "হোম"), clickable = true, exactDescription = true)
     val homeSignals = setOf("home", "search and explore", "new post", "reels", "profile", "হোম", "রিলস", "প্রোফাইল")
     val otpSignals = setOf("enter security code", "confirmation code", "two-factor authentication", "কোড লিখুন", "নিরাপত্তা কোড")
     val securitySignals = setOf("captcha", "suspicious login", "approve login", "confirm it's you", "biometric", "choose an account", "challenge required")
@@ -62,6 +66,7 @@ interface AccessibilityAdapter {
     fun setText(selector: NodeSelector, text: CharArray, dryRun: Boolean): Boolean
     fun click(selector: NodeSelector, dryRun: Boolean): Boolean
     fun exists(selector: NodeSelector): Boolean
+    fun scrollForward(dryRun: Boolean): Boolean
 }
 
 class AndroidAccessibilityAdapter : AccessibilityAdapter {
@@ -107,6 +112,12 @@ class AndroidAccessibilityAdapter : AccessibilityAdapter {
 
     override fun exists(selector: NodeSelector): Boolean = find(selector) != null
 
+    override fun scrollForward(dryRun: Boolean): Boolean {
+        val root = service?.rootInActiveWindow ?: return false
+        val node = flatten(root).firstOrNull { it.isScrollable } ?: return false
+        return dryRun || node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+    }
+
     private fun find(selector: NodeSelector): AccessibilityNodeInfo? =
         service?.rootInActiveWindow?.let(::flatten)?.firstOrNull { matches(it, selector) }
 
@@ -128,7 +139,7 @@ class AndroidAccessibilityAdapter : AccessibilityAdapter {
         val identityMatch =
             (selector.viewIds.isNotEmpty() && id in selector.viewIds) ||
             (selector.texts.isNotEmpty() && selector.texts.any { if (selector.exactText) text == it else text == it || text.contains(it) }) ||
-            (selector.descriptions.isNotEmpty() && selector.descriptions.any { description == it || description.contains(it) })
+            (selector.descriptions.isNotEmpty() && selector.descriptions.any { if (selector.exactDescription) description == it else description == it || description.contains(it) })
         val structuralMatch = selector.classNames.isEmpty() || className in selector.classNames
         return identityMatch && structuralMatch &&
             (selector.editable == null || node.isEditable == selector.editable) &&

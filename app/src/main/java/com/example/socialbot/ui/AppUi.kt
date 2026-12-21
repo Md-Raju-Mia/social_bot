@@ -102,6 +102,9 @@ private fun DashboardScreen(vm: DashboardViewModel) {
     val status by vm.status.collectAsStateWithLifecycle()
     var dryRun by rememberSaveable { mutableStateOf(true) }
     var targetUsername by rememberSaveable { mutableStateOf("") }
+    var maxPosts by rememberSaveable { mutableStateOf("5") }
+    var maxLikes by rememberSaveable { mutableStateOf("2") }
+    var confirmed by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Dashboard", style = MaterialTheme.typography.titleLarge)
         Text("State: ${status.state}")
@@ -122,10 +125,21 @@ private fun DashboardScreen(vm: DashboardViewModel) {
             onClick = { vm.openProfile(targetUsername, dryRun) },
             enabled = targetUsername.isNotBlank() && status.state !in setOf(AutomationState.OPENING_INSTAGRAM, AutomationState.DETECTING_SCREEN, AutomationState.ENTERING_CREDENTIALS, AutomationState.WAITING_FOR_LOGIN_RESULT, AutomationState.EXECUTING_TASK, AutomationState.SUBMITTING_OTP)
         ) { Text("Open Profile") }
+        HorizontalDivider()
+        Text("Scroll & Like", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(maxPosts, { maxPosts = it.filter(Char::isDigit).take(2) }, label = { Text("Posts (1–20)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+            OutlinedTextField(maxLikes, { maxLikes = it.filter(Char::isDigit).take(2) }, label = { Text("Likes") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(confirmed, { confirmed = it }); Text("Confirm this limited batch") }
+        Button(
+            enabled = confirmed && (maxPosts.toIntOrNull() ?: 0) in 1..20 && (maxLikes.toIntOrNull() ?: -1) in 0..(maxPosts.toIntOrNull() ?: 0),
+            onClick = { vm.scrollAndLike(maxPosts.toInt(), maxLikes.toInt(), 2_500, dryRun); confirmed = false }
+        ) { Text("Run Scroll & Like") }
         OutlinedButton(onClick = vm::stop) { Text("Stop") }
         Button(onClick = vm::emergencyStop, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text("EMERGENCY STOP") }
         HorizontalDivider()
-        Text("Profile navigation is available. Like/comment/post/delete/share remain inactive until confirmations and result verification are implemented.", style = MaterialTheme.typography.bodySmall)
+        Text("Batch limits: max 20 posts; Like is verified before continuing. Stop/Emergency Stop cancels immediately.", style = MaterialTheme.typography.bodySmall)
     }
 }
 

@@ -74,6 +74,8 @@ interface AccessibilityAdapter {
     fun exists(selector: NodeSelector): Boolean
     fun scrollForward(dryRun: Boolean): Boolean
     fun visibleActionHints(): List<String>
+    fun isSelected(selector: NodeSelector): Boolean
+    fun screenSignature(): Int
 }
 
 class AndroidAccessibilityAdapter : AccessibilityAdapter {
@@ -148,6 +150,15 @@ class AndroidAccessibilityAdapter : AccessibilityAdapter {
                 else -> null
             }
         }.distinct().take(8)
+    }
+
+    override fun isSelected(selector: NodeSelector): Boolean = find(selector)?.isSelected == true
+
+    override fun screenSignature(): Int {
+        val root = service?.rootInActiveWindow ?: return 0
+        return flatten(root).fold(1) { hash, node ->
+            31 * hash + listOf(node.viewIdResourceName, node.text?.toString(), node.contentDescription?.toString()).hashCode()
+        }
     }
 
     private fun find(selector: NodeSelector): AccessibilityNodeInfo? =

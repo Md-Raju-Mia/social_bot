@@ -4,6 +4,7 @@ import com.example.socialbot.accessibility.AccessibilityAdapter
 import com.example.socialbot.accessibility.AndroidAccessibilityAdapter.Companion.INSTAGRAM_PACKAGE
 import com.example.socialbot.accessibility.InstagramSelectors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 data class BatchLikeResult(val postsSeen: Int, val likes: Int, val message: String)
@@ -17,8 +18,10 @@ class ScrollAndLikeAction @Inject constructor(private val adapter: Accessibility
         var seen = 0
         if (adapter.activePackage() != INSTAGRAM_PACKAGE) return ActionResult.NeedsUser("Instagram left foreground")
         if (!adapter.exists(InstagramSelectors.homeTab)) return ActionResult.NeedsUser("Instagram Home tab was not found")
-        if (!adapter.click(InstagramSelectors.homeTab, false)) return ActionResult.NeedsUser("Instagram Home could not be opened")
-        delay(700)
+        if (!adapter.isSelected(InstagramSelectors.homeTab)) {
+            if (!adapter.click(InstagramSelectors.homeTab, false)) return ActionResult.NeedsUser("Instagram Home could not be opened")
+            delay(700)
+        }
         repeat(postsLimit) {
             if (adapter.activePackage() != INSTAGRAM_PACKAGE) return ActionResult.NeedsUser("Instagram left foreground")
             seen++
@@ -32,8 +35,14 @@ class ScrollAndLikeAction @Inject constructor(private val adapter: Accessibility
             }
             if (it < postsLimit - 1) {
                 if (!dryRun) delay(safeDelay)
+                val before = adapter.screenSignature()
                 if (!adapter.scrollForward(false)) return ActionResult.NeedsUser("Feed could not be scrolled safely")
-                delay(700)
+                val changed = withTimeoutOrNull(2_500) {
+                    while (adapter.screenSignature() == before) delay(150)
+                    true
+                } ?: false
+                if (!changed) return ActionResult.NeedsUser("Feed did not move after swipe")
+                delay(500)
             }
         }
         val prefix = if (dryRun) "Preview" else "Completed"

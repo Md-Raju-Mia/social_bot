@@ -11,7 +11,7 @@ class ScrollAndLikeActionTest {
         val result = ScrollAndLikeAction(fake).execute(maxPosts = 3, maxLikes = 2, delayMs = 1_500, dryRun = true)
         assertTrue(result is ActionResult.Success)
         assertTrue((result as ActionResult.Success).message.contains("would like 2"))
-        assertTrue(fake.intendedActions.count { it.startsWith("CLICK") } == 1) // Home only
+        assertTrue(fake.intendedActions.none { it.startsWith("CLICK") })
         assertTrue(fake.intendedActions.count { it.startsWith("SCROLL") } == 2)
     }
 

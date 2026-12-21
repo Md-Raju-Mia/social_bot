@@ -51,7 +51,10 @@ object InstagramSelectors {
         texts = setOf("follow", "following", "message", "edit profile", "ফলো", "মেসেজ", "প্রোফাইল এডিট করুন"),
         clickable = true
     )
-    val like = NodeSelector(descriptions = setOf("like", "লাইক"), clickable = true, exactDescription = true)
+    val like = NodeSelector(
+        viewIds = setOf("com.instagram.android:id/row_feed_button_like", "com.instagram.android:id/like_button"),
+        descriptions = setOf("like", "like button", "লাইক", "লাইক বাটন"), clickable = true, exactDescription = true
+    )
     val unlike = NodeSelector(descriptions = setOf("unlike", "লাইক সরান"), clickable = true, exactDescription = true)
     val homeTab = NodeSelector(descriptions = setOf("home", "হোম"), clickable = true, exactDescription = true)
     val homeSignals = setOf("home", "search and explore", "new post", "reels", "profile", "হোম", "রিলস", "প্রোফাইল")
@@ -67,6 +70,7 @@ interface AccessibilityAdapter {
     fun click(selector: NodeSelector, dryRun: Boolean): Boolean
     fun exists(selector: NodeSelector): Boolean
     fun scrollForward(dryRun: Boolean): Boolean
+    fun visibleActionHints(): List<String>
 }
 
 class AndroidAccessibilityAdapter : AccessibilityAdapter {
@@ -116,6 +120,20 @@ class AndroidAccessibilityAdapter : AccessibilityAdapter {
         val root = service?.rootInActiveWindow ?: return false
         val node = flatten(root).firstOrNull { it.isScrollable } ?: return false
         return dryRun || node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+    }
+
+    override fun visibleActionHints(): List<String> {
+        val root = service?.rootInActiveWindow ?: return emptyList()
+        val keys = setOf("like", "heart", "comment", "share", "লাইক", "কমেন্ট", "শেয়ার")
+        return flatten(root).mapNotNull { node ->
+            val description = node.contentDescription?.toString()?.trim()?.lowercase().orEmpty()
+            val id = node.viewIdResourceName.orEmpty().substringAfterLast('/')
+            when {
+                description.isNotEmpty() && keys.any(description::contains) -> description.take(60)
+                id.isNotEmpty() && keys.any(id.lowercase()::contains) -> id.take(60)
+                else -> null
+            }
+        }.distinct().take(8)
     }
 
     private fun find(selector: NodeSelector): AccessibilityNodeInfo? =

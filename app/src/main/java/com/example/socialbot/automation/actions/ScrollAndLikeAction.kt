@@ -21,6 +21,11 @@ class ScrollAndLikeAction @Inject constructor(private val adapter: Accessibility
             if (!adapter.click(InstagramSelectors.homeTab, false)) return ActionResult.NeedsUser("Instagram Home could not be opened")
             delay(700)
         }
+        if (dryRun) {
+            val found = adapter.exists(InstagramSelectors.like)
+            val hints = adapter.visibleActionHints().joinToString().ifBlank { "none" }
+            return ActionResult.Success("Dry-run: current screen Like=${if (found) "found" else "not found"}; action hints: $hints")
+        }
         repeat(postsLimit) {
             if (adapter.activePackage() != INSTAGRAM_PACKAGE) return ActionResult.NeedsUser("Instagram left foreground")
             seen++

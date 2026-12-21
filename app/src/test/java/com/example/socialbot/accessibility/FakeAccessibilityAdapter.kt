@@ -18,4 +18,5 @@ class FakeAccessibilityAdapter(
     }
     override fun exists(selector: NodeSelector) = true
     override fun scrollForward(dryRun: Boolean): Boolean { intendedActions += "SCROLL(dryRun=$dryRun)"; return true }
+    override fun visibleActionHints() = listOf("like")
 }

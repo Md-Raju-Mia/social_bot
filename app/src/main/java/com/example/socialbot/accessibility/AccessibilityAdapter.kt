@@ -1,5 +1,8 @@
 package com.example.socialbot.accessibility
 
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.graphics.Rect
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
 import com.example.socialbot.domain.ScreenType
@@ -118,8 +121,18 @@ class AndroidAccessibilityAdapter : AccessibilityAdapter {
 
     override fun scrollForward(dryRun: Boolean): Boolean {
         val root = service?.rootInActiveWindow ?: return false
-        val node = flatten(root).firstOrNull { it.isScrollable } ?: return false
-        return dryRun || node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+        if (dryRun) return true
+        val bounds = Rect().also(root::getBoundsInScreen)
+        if (bounds.width() <= 0 || bounds.height() <= 0) return false
+        val x = bounds.exactCenterX()
+        val path = Path().apply {
+            moveTo(x, bounds.top + bounds.height() * 0.78f)
+            lineTo(x, bounds.top + bounds.height() * 0.32f)
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 450))
+            .build()
+        return service?.dispatchGesture(gesture, null, null) == true
     }
 
     override fun visibleActionHints(): List<String> {

@@ -21,5 +21,6 @@ class FakeAccessibilityAdapter(
     override fun scrollForward(dryRun: Boolean): Boolean { intendedActions += "SCROLL(dryRun=$dryRun)"; signature++; return true }
     override fun visibleActionHints() = listOf("like")
     override fun isSelected(selector: NodeSelector) = true
+    override fun isChecked(selector: NodeSelector) = true
     override fun screenSignature() = signature
 }

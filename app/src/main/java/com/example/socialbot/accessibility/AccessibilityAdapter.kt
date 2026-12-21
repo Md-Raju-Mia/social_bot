@@ -78,6 +78,7 @@ interface AccessibilityAdapter {
     fun scrollForward(dryRun: Boolean): Boolean
     fun visibleActionHints(): List<String>
     fun isSelected(selector: NodeSelector): Boolean
+    fun isChecked(selector: NodeSelector): Boolean
     fun screenSignature(): Int
 }
 
@@ -156,6 +157,7 @@ class AndroidAccessibilityAdapter : AccessibilityAdapter {
     }
 
     override fun isSelected(selector: NodeSelector): Boolean = find(selector)?.isSelected == true
+    override fun isChecked(selector: NodeSelector): Boolean = find(selector)?.isChecked == true
 
     override fun screenSignature(): Int {
         val root = service?.rootInActiveWindow ?: return 0

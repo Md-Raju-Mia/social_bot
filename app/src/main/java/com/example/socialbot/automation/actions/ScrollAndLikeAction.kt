@@ -17,21 +17,14 @@ class ScrollAndLikeAction @Inject constructor(private val adapter: Accessibility
         var seen = 0
         if (adapter.activePackage() != INSTAGRAM_PACKAGE) return ActionResult.NeedsUser("Instagram left foreground")
         if (!adapter.exists(InstagramSelectors.homeTab)) return ActionResult.NeedsUser("Instagram Home tab was not found")
-        if (!dryRun) {
-            if (!adapter.click(InstagramSelectors.homeTab, false)) return ActionResult.NeedsUser("Instagram Home could not be opened")
-            delay(700)
-        }
-        if (dryRun) {
-            val found = adapter.exists(InstagramSelectors.like)
-            val hints = adapter.visibleActionHints().joinToString().ifBlank { "none" }
-            return ActionResult.Success("Dry-run: current screen Like=${if (found) "found" else "not found"}; action hints: $hints")
-        }
+        if (!adapter.click(InstagramSelectors.homeTab, false)) return ActionResult.NeedsUser("Instagram Home could not be opened")
+        delay(700)
         repeat(postsLimit) {
             if (adapter.activePackage() != INSTAGRAM_PACKAGE) return ActionResult.NeedsUser("Instagram left foreground")
             seen++
             if (adapter.exists(InstagramSelectors.like) && likes < likesLimit) {
-                if (!adapter.click(InstagramSelectors.like, dryRun)) return ActionResult.NeedsUser("Like control could not be activated")
                 if (!dryRun) {
+                    if (!adapter.click(InstagramSelectors.like, false)) return ActionResult.NeedsUser("Like control could not be activated")
                     delay(500)
                     if (!adapter.exists(InstagramSelectors.unlike)) return ActionResult.NeedsUser("Like result could not be verified")
                 }
@@ -39,11 +32,12 @@ class ScrollAndLikeAction @Inject constructor(private val adapter: Accessibility
             }
             if (it < postsLimit - 1) {
                 if (!dryRun) delay(safeDelay)
-                if (!adapter.scrollForward(dryRun)) return ActionResult.NeedsUser("Feed could not be scrolled safely")
-                if (!dryRun) delay(700)
+                if (!adapter.scrollForward(false)) return ActionResult.NeedsUser("Feed could not be scrolled safely")
+                delay(700)
             }
         }
-        val prefix = if (dryRun) "Dry-run" else "Completed"
-        return ActionResult.Success("$prefix: checked $seen posts, ${if (dryRun) "would like" else "liked"} $likes")
+        val prefix = if (dryRun) "Preview" else "Completed"
+        val hints = if (likes == 0) "; hints: ${adapter.visibleActionHints().joinToString().ifBlank { "none" }}" else ""
+        return ActionResult.Success("$prefix: checked $seen posts, ${if (dryRun) "would like" else "liked"} $likes$hints")
     }
 }

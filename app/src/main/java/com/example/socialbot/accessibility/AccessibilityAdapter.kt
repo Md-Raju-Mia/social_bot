@@ -125,12 +125,13 @@ class AndroidAccessibilityAdapter : AccessibilityAdapter {
     override fun visibleActionHints(): List<String> {
         val root = service?.rootInActiveWindow ?: return emptyList()
         val keys = setOf("like", "heart", "comment", "share", "লাইক", "কমেন্ট", "শেয়ার")
+        val idKeys = setOf("_like", "like_", "_comment", "comment_", "_share", "share_")
         return flatten(root).mapNotNull { node ->
             val description = node.contentDescription?.toString()?.trim()?.lowercase().orEmpty()
             val id = node.viewIdResourceName.orEmpty().substringAfterLast('/')
             when {
                 description.isNotEmpty() && keys.any(description::contains) -> description.take(60)
-                id.isNotEmpty() && keys.any(id.lowercase()::contains) -> id.take(60)
+                id.isNotEmpty() && idKeys.any(id.lowercase()::contains) -> id.take(60)
                 else -> null
             }
         }.distinct().take(8)

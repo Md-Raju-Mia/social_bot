@@ -6,12 +6,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScrollAndLikeActionTest {
-    @Test fun `dry run inspects only current screen without actions`() = runBlocking {
+    @Test fun `preview scrolls but never clicks Like`() = runBlocking {
         val fake = FakeAccessibilityAdapter()
         val result = ScrollAndLikeAction(fake).execute(maxPosts = 3, maxLikes = 2, delayMs = 1_500, dryRun = true)
         assertTrue(result is ActionResult.Success)
-        assertTrue((result as ActionResult.Success).message.contains("Like=found"))
-        assertTrue(fake.intendedActions.isEmpty())
+        assertTrue((result as ActionResult.Success).message.contains("would like 2"))
+        assertTrue(fake.intendedActions.count { it.startsWith("CLICK") } == 1) // Home only
+        assertTrue(fake.intendedActions.count { it.startsWith("SCROLL") } == 2)
     }
 
     @Test fun `leaving Instagram stops batch`() = runBlocking {

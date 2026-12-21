@@ -111,7 +111,7 @@ private fun DashboardScreen(vm: DashboardViewModel) {
         Text("Current task: ${status.taskId ?: "None"}")
         Text("Last result: ${status.message}")
         status.pendingUserAction?.let { Text("Pending: $it", color = MaterialTheme.colorScheme.error) }
-        Row(verticalAlignment = Alignment.CenterVertically) { Switch(dryRun, { dryRun = it }); Spacer(Modifier.width(8.dp)); Text("Dry-run (no typing/taps)") }
+        Row(verticalAlignment = Alignment.CenterVertically) { Switch(dryRun, { dryRun = it }); Spacer(Modifier.width(8.dp)); Text("Safe preview (scrolls, never likes)") }
         Button(onClick = { vm.start(dryRun) }, enabled = status.state !in setOf(AutomationState.OPENING_INSTAGRAM, AutomationState.DETECTING_SCREEN, AutomationState.ENTERING_CREDENTIALS, AutomationState.WAITING_FOR_LOGIN_RESULT, AutomationState.SUBMITTING_OTP)) { Text("Start Instagram Task") }
         OutlinedTextField(
             value = targetUsername,

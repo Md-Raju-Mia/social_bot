@@ -16,4 +16,5 @@ class FakeAccessibilityAdapter(
     override fun click(selector: NodeSelector, dryRun: Boolean): Boolean {
         intendedActions += "CLICK(dryRun=$dryRun)"; return true
     }
+    override fun exists(selector: NodeSelector) = true
 }

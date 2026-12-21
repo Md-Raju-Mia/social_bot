@@ -8,7 +8,7 @@ enum class AutomationState {
 }
 
 enum class ScreenType { HOME, LOGIN, OTP, SECURITY_CHECK, UNKNOWN }
-enum class TaskType { LOGIN_CHECK }
+enum class TaskType { LOGIN_CHECK, OPEN_PROFILE }
 enum class ResultStatus { SUCCESS, FAILED, CANCELLED, NEEDS_USER_ACTION }
 
 data class Credentials(val identifier: CharArray, val password: CharArray) {
@@ -18,7 +18,8 @@ data class Credentials(val identifier: CharArray, val password: CharArray) {
 data class AutomationTask(
     val id: String,
     val type: TaskType = TaskType.LOGIN_CHECK,
-    val dryRun: Boolean = true
+    val dryRun: Boolean = true,
+    val targetUsername: String? = null
 )
 
 sealed interface AutomationEvent {
@@ -29,6 +30,7 @@ sealed interface AutomationEvent {
     data object OtpRequested : AutomationEvent
     data object OtpSupplied : AutomationEvent
     data object LoginSucceeded : AutomationEvent
+    data object BeginTask : AutomationEvent
     data object TaskSucceeded : AutomationEvent
     data class Fail(val needsUser: Boolean = false) : AutomationEvent
     data object Cancel : AutomationEvent
@@ -53,6 +55,7 @@ class AutomationStateMachine(initial: AutomationState = AutomationState.IDLE) {
             AutomationEvent.OtpRequested -> from(AutomationState.OTP_REQUIRED, AutomationState.WAITING_FOR_USER_OTP)
             AutomationEvent.OtpSupplied -> from(AutomationState.WAITING_FOR_USER_OTP, AutomationState.SUBMITTING_OTP)
             AutomationEvent.LoginSucceeded -> AutomationState.LOGGED_IN
+            AutomationEvent.BeginTask -> from(AutomationState.LOGGED_IN, AutomationState.EXECUTING_TASK)
             AutomationEvent.TaskSucceeded -> AutomationState.COMPLETED
             is AutomationEvent.Fail -> if (event.needsUser) AutomationState.NEEDS_USER_ACTION else AutomationState.FAILED
         }

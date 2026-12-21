@@ -27,6 +27,7 @@ class DashboardViewModel @Inject constructor(
     }
     fun clearCredentials() = vault.clear()
     fun start(dryRun: Boolean) = controller.start(dryRun)
+    fun openProfile(username: String, dryRun: Boolean) = controller.openProfile(username, dryRun)
     fun stop() = controller.stop()
     fun emergencyStop() = controller.emergencyStop()
     fun submitOtp(code: String) = controller.submitOtp(code.toCharArray())

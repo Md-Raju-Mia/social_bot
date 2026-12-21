@@ -11,6 +11,8 @@ import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -99,7 +101,8 @@ private fun SetupScreen(vm: DashboardViewModel) {
 private fun DashboardScreen(vm: DashboardViewModel) {
     val status by vm.status.collectAsStateWithLifecycle()
     var dryRun by rememberSaveable { mutableStateOf(true) }
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    var targetUsername by rememberSaveable { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Dashboard", style = MaterialTheme.typography.titleLarge)
         Text("State: ${status.state}")
         Text("Current task: ${status.taskId ?: "None"}")
@@ -107,10 +110,22 @@ private fun DashboardScreen(vm: DashboardViewModel) {
         status.pendingUserAction?.let { Text("Pending: $it", color = MaterialTheme.colorScheme.error) }
         Row(verticalAlignment = Alignment.CenterVertically) { Switch(dryRun, { dryRun = it }); Spacer(Modifier.width(8.dp)); Text("Dry-run (no typing/taps)") }
         Button(onClick = { vm.start(dryRun) }, enabled = status.state !in setOf(AutomationState.OPENING_INSTAGRAM, AutomationState.DETECTING_SCREEN, AutomationState.ENTERING_CREDENTIALS, AutomationState.WAITING_FOR_LOGIN_RESULT, AutomationState.SUBMITTING_OTP)) { Text("Start Instagram Task") }
+        OutlinedTextField(
+            value = targetUsername,
+            onValueChange = { targetUsername = it.trim().take(31) },
+            label = { Text("Target Instagram username") },
+            placeholder = { Text("example_user") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Button(
+            onClick = { vm.openProfile(targetUsername, dryRun) },
+            enabled = targetUsername.isNotBlank() && status.state !in setOf(AutomationState.OPENING_INSTAGRAM, AutomationState.DETECTING_SCREEN, AutomationState.ENTERING_CREDENTIALS, AutomationState.WAITING_FOR_LOGIN_RESULT, AutomationState.EXECUTING_TASK, AutomationState.SUBMITTING_OTP)
+        ) { Text("Open Profile") }
         OutlinedButton(onClick = vm::stop) { Text("Stop") }
         Button(onClick = vm::emergencyStop, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text("EMERGENCY STOP") }
         HorizontalDivider()
-        Text("Phase 1 runs LOGIN_CHECK only. Like/comment/post/delete/share are intentionally not active until later phases add confirmations and verification.", style = MaterialTheme.typography.bodySmall)
+        Text("Profile navigation is available. Like/comment/post/delete/share remain inactive until confirmations and result verification are implemented.", style = MaterialTheme.typography.bodySmall)
     }
 }
 

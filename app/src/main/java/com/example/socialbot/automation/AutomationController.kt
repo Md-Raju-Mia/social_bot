@@ -12,6 +12,8 @@ import com.example.socialbot.R
 import com.example.socialbot.accessibility.AccessibilityAdapter
 import com.example.socialbot.accessibility.AndroidAccessibilityAdapter.Companion.INSTAGRAM_PACKAGE
 import com.example.socialbot.accessibility.InstagramSelectors
+import com.example.socialbot.automation.actions.ActionResult
+import com.example.socialbot.automation.actions.OpenProfileAction
 import com.example.socialbot.data.ActivityLogRepository
 import com.example.socialbot.domain.*
 import com.example.socialbot.security.CredentialVault
@@ -39,13 +41,15 @@ class AutomationController @Inject constructor(
     @ApplicationContext private val context: Context,
     private val adapter: AccessibilityAdapter,
     private val vault: CredentialVault,
-    private val logs: ActivityLogRepository
+    private val logs: ActivityLogRepository,
+    private val openProfileAction: OpenProfileAction
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val startMutex = Mutex()
     private val uiChanges = Channel<Unit>(Channel.CONFLATED)
     private val otpInput = Channel<CharArray>(Channel.RENDEZVOUS)
     private var job: Job? = null
+    private var activeTaskType = TaskType.LOGIN_CHECK
     private var machine = AutomationStateMachine()
     private val mutableStatus = MutableStateFlow(AutomationStatus())
     val status: StateFlow<AutomationStatus> = mutableStatus
@@ -57,12 +61,20 @@ class AutomationController @Inject constructor(
         } }
     }
 
+    fun openProfile(username: String, dryRun: Boolean) {
+        val normalized = username.trim().removePrefix("@")
+        scope.launch { startMutex.withLock {
+            if (job?.isActive == true) return@withLock
+            job = scope.launch { runTask(AutomationTask(UUID.randomUUID().toString(), TaskType.OPEN_PROFILE, dryRun, normalized)) }
+        } }
+    }
+
     fun stop(reason: String = "Stopped by user") {
         job?.cancel(CancellationException(reason))
         job = null
         machine = AutomationStateMachine(AutomationState.CANCELLED)
         update(AutomationState.CANCELLED, reason)
-        scope.launch { logs.record(TaskType.LOGIN_CHECK, ResultStatus.CANCELLED, reason) }
+        scope.launch { logs.record(activeTaskType, ResultStatus.CANCELLED, reason) }
     }
 
     fun emergencyStop() = stop("Emergency stop")
@@ -74,6 +86,7 @@ class AutomationController @Inject constructor(
     }
 
     private suspend fun runTask(task: AutomationTask) {
+        activeTaskType = task.type
         machine = AutomationStateMachine()
         try {
             move(AutomationEvent.Start, task, "Opening official Instagram")
@@ -155,7 +168,19 @@ class AutomationController @Inject constructor(
         if (machine.state == AutomationState.DETECTING_SCREEN) machine.transition(AutomationEvent.ScreenDetected(ScreenType.HOME))
         else if (machine.state != AutomationState.LOGGED_IN) machine.transition(AutomationEvent.LoginSucceeded)
         update(machine.state, if (already) "Already logged in" else "Login successful", task)
-        complete(task, "Phase 1 login check completed")
+        when (task.type) {
+            TaskType.LOGIN_CHECK -> complete(task, "Phase 1 login check completed")
+            TaskType.OPEN_PROFILE -> executeOpenProfile(task)
+        }
+    }
+
+    private suspend fun executeOpenProfile(task: AutomationTask) {
+        val username = task.targetUsername ?: return needsUser(task, "Target username is required")
+        move(AutomationEvent.BeginTask, task, if (task.dryRun) "Dry-run: checking profile navigation" else "Opening @$username")
+        when (val result = openProfileAction.execute(username, task.dryRun)) {
+            is ActionResult.Success -> complete(task, result.message)
+            is ActionResult.NeedsUser -> needsUser(task, result.message)
+        }
     }
 
     private suspend fun complete(task: AutomationTask, message: String) {

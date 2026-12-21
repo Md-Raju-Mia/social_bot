@@ -64,4 +64,4 @@ app/src/test/.../AutomationStateMachineTest.kt, FakeAccessibilityAdapter.kt
 5. Setup/consent/dashboard/OTP/log UI and settings shortcuts.
 6. Fake adapter and state-machine tests, then build/test.
 
-Phase 2 adds profile navigation, like/comment, confirmations, delays and result checks. Phase 3 adds media creation, own-post deletion, sharing, picker handling and stronger recovery/configuration.
+Phase 2 now begins with safe exact-username profile navigation through Search. Later Phase 2 segments add like/comment, confirmations, delays and result checks. Phase 3 adds media creation, own-post deletion, sharing, picker handling and stronger recovery/configuration.

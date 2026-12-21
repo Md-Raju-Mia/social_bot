@@ -10,7 +10,8 @@ data class NodeSelector(
     val descriptions: Set<String> = emptySet(),
     val classNames: Set<String> = emptySet(),
     val editable: Boolean? = null,
-    val clickable: Boolean? = null
+    val clickable: Boolean? = null,
+    val exactText: Boolean = false
 )
 
 /** All Instagram-version/localization-sensitive selectors live here. */
@@ -35,6 +36,20 @@ object InstagramSelectors {
     val continueButton = NodeSelector(
         texts = setOf("continue", "confirm", "next", "চালিয়ে যান", "নিশ্চিত করুন"), clickable = true
     )
+    val searchTab = NodeSelector(
+        viewIds = setOf("com.instagram.android:id/search_tab", "com.instagram.android:id/search_tab_button"),
+        descriptions = setOf("search and explore", "search", "অনুসন্ধান", "সার্চ"), clickable = true
+    )
+    val searchInput = NodeSelector(
+        viewIds = setOf("com.instagram.android:id/action_bar_search_edit_text", "com.instagram.android:id/search_edit_text"),
+        texts = setOf("search", "অনুসন্ধান", "সার্চ"),
+        classNames = setOf("android.widget.EditText"), editable = true
+    )
+    fun exactUsername(username: String) = NodeSelector(texts = setOf(username.lowercase()), exactText = true)
+    val profileAction = NodeSelector(
+        texts = setOf("follow", "following", "message", "edit profile", "ফলো", "মেসেজ", "প্রোফাইল এডিট করুন"),
+        clickable = true
+    )
     val homeSignals = setOf("home", "search and explore", "new post", "reels", "profile", "হোম", "রিলস", "প্রোফাইল")
     val otpSignals = setOf("enter security code", "confirmation code", "two-factor authentication", "কোড লিখুন", "নিরাপত্তা কোড")
     val securitySignals = setOf("captcha", "suspicious login", "approve login", "confirm it's you", "biometric", "choose an account", "challenge required")
@@ -46,6 +61,7 @@ interface AccessibilityAdapter {
     fun detectScreen(): ScreenType
     fun setText(selector: NodeSelector, text: CharArray, dryRun: Boolean): Boolean
     fun click(selector: NodeSelector, dryRun: Boolean): Boolean
+    fun exists(selector: NodeSelector): Boolean
 }
 
 class AndroidAccessibilityAdapter : AccessibilityAdapter {
@@ -89,6 +105,8 @@ class AndroidAccessibilityAdapter : AccessibilityAdapter {
         return dryRun || (node.isEnabled && node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
     }
 
+    override fun exists(selector: NodeSelector): Boolean = find(selector) != null
+
     private fun find(selector: NodeSelector): AccessibilityNodeInfo? =
         service?.rootInActiveWindow?.let(::flatten)?.firstOrNull { matches(it, selector) }
 
@@ -109,7 +127,7 @@ class AndroidAccessibilityAdapter : AccessibilityAdapter {
         val className = node.className?.toString().orEmpty()
         val identityMatch =
             (selector.viewIds.isNotEmpty() && id in selector.viewIds) ||
-            (selector.texts.isNotEmpty() && selector.texts.any { text == it || text.contains(it) }) ||
+            (selector.texts.isNotEmpty() && selector.texts.any { if (selector.exactText) text == it else text == it || text.contains(it) }) ||
             (selector.descriptions.isNotEmpty() && selector.descriptions.any { description == it || description.contains(it) })
         val structuralMatch = selector.classNames.isEmpty() || className in selector.classNames
         return identityMatch && structuralMatch &&

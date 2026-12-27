@@ -3,9 +3,11 @@ package com.example.socialbot.automation
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.core.app.NotificationCompat
 import com.example.socialbot.MainActivity
 import com.example.socialbot.R
@@ -14,6 +16,7 @@ import com.example.socialbot.accessibility.AndroidAccessibilityAdapter.Companion
 import com.example.socialbot.accessibility.InstagramSelectors
 import com.example.socialbot.automation.actions.ActionResult
 import com.example.socialbot.automation.actions.OpenProfileAction
+import com.example.socialbot.automation.actions.PostPhotoAction
 import com.example.socialbot.automation.actions.ScrollAndLikeAction
 import com.example.socialbot.data.ActivityLogRepository
 import com.example.socialbot.domain.*
@@ -44,7 +47,8 @@ class AutomationController @Inject constructor(
     private val vault: CredentialVault,
     private val logs: ActivityLogRepository,
     private val openProfileAction: OpenProfileAction,
-    private val scrollAndLikeAction: ScrollAndLikeAction
+    private val scrollAndLikeAction: ScrollAndLikeAction,
+    private val postPhotoAction: PostPhotoAction
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val startMutex = Mutex()
@@ -63,6 +67,22 @@ class AutomationController @Inject constructor(
         } }
     }
 
+    fun startFeedSession(photos: List<Uri>) {
+        val approvedPhotos = photos.distinct().map(Uri::toString)
+        if (approvedPhotos.isEmpty()) return
+        scope.launch { startMutex.withLock {
+            if (job?.isActive == true) return@withLock
+            job = scope.launch {
+                runTask(AutomationTask(
+                    id = UUID.randomUUID().toString(),
+                    type = TaskType.FEED_SESSION,
+                    dryRun = false,
+                    approvedPhotos = approvedPhotos
+                ))
+            }
+        } }
+    }
+
     fun openProfile(username: String, dryRun: Boolean) {
         val normalized = username.trim().removePrefix("@")
         scope.launch { startMutex.withLock {
@@ -71,10 +91,39 @@ class AutomationController @Inject constructor(
         } }
     }
 
-    fun scrollAndLike(maxPosts: Int, maxLikes: Int, delayMs: Long, dryRun: Boolean) {
+    fun scrollAndLike(dryRun: Boolean) {
         scope.launch { startMutex.withLock {
             if (job?.isActive == true) return@withLock
-            job = scope.launch { runTask(AutomationTask(UUID.randomUUID().toString(), TaskType.SCROLL_AND_LIKE, dryRun, maxPosts = maxPosts, maxLikes = maxLikes, delayMs = delayMs)) }
+            job = scope.launch { runTask(AutomationTask(UUID.randomUUID().toString(), TaskType.SCROLL_AND_LIKE, dryRun, maxPosts = 20, maxLikes = 2)) }
+        } }
+    }
+
+    fun postPhoto(intent: Intent, caption: String) {
+        scope.launch { startMutex.withLock {
+            if (job?.isActive == true) return@withLock
+            job = scope.launch post@{
+                val task = AutomationTask(UUID.randomUUID().toString(), TaskType.POST_PHOTO, dryRun = false)
+                activeTaskType = task.type
+                machine = AutomationStateMachine()
+                move(AutomationEvent.Start, task, "Opening Instagram’s photo editor")
+                if (!adapter.isConnected()) return@post needsUser(task, "Enable Accessibility and try again.")
+                try {
+                    withContext(Dispatchers.Main.immediate) {
+                        context.startActivity(Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                } catch (_: ActivityNotFoundException) {
+                    return@post needsUser(task, "Instagram Feed could not open this photo.")
+                } catch (_: SecurityException) {
+                    return@post needsUser(task, "Instagram could not access the photo. Check photo permissions.")
+                }
+                update(AutomationState.EXECUTING_TASK, "Preparing the Instagram post", task)
+                when (val result = postPhotoAction.execute(caption) {
+                    update(AutomationState.VERIFYING_RESULT, "Submitting the Instagram post", task)
+                }) {
+                    is ActionResult.Success -> complete(task, result.message)
+                    is ActionResult.NeedsUser -> needsUser(task, result.message)
+                }
+            }
         } }
     }
 
@@ -181,7 +230,48 @@ class AutomationController @Inject constructor(
             TaskType.LOGIN_CHECK -> complete(task, "Phase 1 login check completed")
             TaskType.OPEN_PROFILE -> executeOpenProfile(task)
             TaskType.SCROLL_AND_LIKE -> executeScrollAndLike(task)
+            TaskType.POST_PHOTO -> fail(task, "Photo posting must start from the gallery.")
+            TaskType.FEED_SESSION -> executeFeedSession(task)
         }
+    }
+
+    private suspend fun executeFeedSession(task: AutomationTask) {
+        move(AutomationEvent.BeginTask, task, "Starting automatic feed rounds")
+        val photos = task.approvedPhotos
+        for ((index, photo) in photos.withIndex()) {
+            val round = "Round ${index + 1}/${photos.size}"
+            val uri = Uri.parse(photo)
+            val intent = instagramFeedIntent(context, uri, context.contentResolver.getType(uri) ?: "image/*")
+                ?: return needsUser(task, "$round: Instagram Feed could not open the approved photo.")
+            update(AutomationState.EXECUTING_TASK, "$round: scrolling and liking feed posts", task)
+            when (val result = scrollAndLikeAction.execute(20, 10, task.delayMs, false, scanFullBatch = true)) {
+                is ActionResult.NeedsUser -> return needsUser(task, "$round: ${result.message}")
+                is ActionResult.Success -> logs.record(task.type, ResultStatus.SUCCESS, "$round: ${result.message}")
+            }
+            currentCoroutineContext().ensureActive()
+            update(AutomationState.EXECUTING_TASK, "$round: preparing approved photo", task)
+            withContext(Dispatchers.Main.immediate) {
+                context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            when (val result = postPhotoAction.execute(POST_CAPTION) {
+                update(AutomationState.VERIFYING_RESULT, "$round: submitting the photo", task)
+            }) {
+                is ActionResult.NeedsUser -> return needsUser(task, "$round: ${result.message}")
+                is ActionResult.Success -> logs.record(task.type, ResultStatus.SUCCESS, "$round: ${result.message}")
+            }
+            if (index < photos.lastIndex) {
+                if (awaitKnownScreen() != ScreenType.HOME ||
+                    !adapter.click(InstagramSelectors.homeTab, false)) {
+                    return needsUser(task, "$round: photo posted, but Instagram Home could not be reopened.")
+                }
+                delay(900)
+                if (adapter.activePackage() != INSTAGRAM_PACKAGE || !adapter.refreshFeed()) {
+                    return needsUser(task, "$round: photo posted, but the feed could not be refreshed.")
+                }
+                delay(2_000)
+            }
+        }
+        complete(task, "Finished ${photos.size} rounds. All approved photos were posted.")
     }
 
     private suspend fun executeScrollAndLike(task: AutomationTask) {

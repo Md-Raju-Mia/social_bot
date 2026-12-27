@@ -10,7 +10,9 @@ import javax.inject.Inject
 data class BatchLikeResult(val postsSeen: Int, val likes: Int, val message: String)
 
 class ScrollAndLikeAction @Inject constructor(private val adapter: AccessibilityAdapter) {
-    suspend fun execute(maxPosts: Int, maxLikes: Int, delayMs: Long, dryRun: Boolean): ActionResult {
+    suspend fun execute(
+        maxPosts: Int, maxLikes: Int, delayMs: Long, dryRun: Boolean, scanFullBatch: Boolean = false
+    ): ActionResult {
         val postsLimit = maxPosts.coerceIn(1, 20)
         val likesLimit = maxLikes.coerceIn(0, postsLimit)
         val safeDelay = delayMs.coerceIn(1_500, 15_000)
@@ -22,7 +24,7 @@ class ScrollAndLikeAction @Inject constructor(private val adapter: Accessibility
             if (!adapter.click(InstagramSelectors.homeTab, false)) return ActionResult.NeedsUser("Instagram Home could not be opened")
             delay(700)
         }
-        repeat(postsLimit) {
+        for (index in 0 until postsLimit) {
             if (adapter.activePackage() != INSTAGRAM_PACKAGE) return ActionResult.NeedsUser("Instagram left foreground")
             seen++
             if (adapter.exists(InstagramSelectors.like) && likes < likesLimit) {
@@ -41,7 +43,8 @@ class ScrollAndLikeAction @Inject constructor(private val adapter: Accessibility
                 }
                 likes++
             }
-            if (it < postsLimit - 1) {
+            if (!scanFullBatch && likesLimit > 0 && likes >= likesLimit) break
+            if (index < postsLimit - 1) {
                 if (!dryRun) delay(safeDelay)
                 val before = adapter.screenSignature()
                 if (!adapter.scrollForward(false)) return ActionResult.NeedsUser("Feed could not be scrolled safely")

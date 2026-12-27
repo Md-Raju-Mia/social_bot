@@ -15,7 +15,8 @@ data class NodeSelector(
     val editable: Boolean? = null,
     val clickable: Boolean? = null,
     val exactText: Boolean = false,
-    val exactDescription: Boolean = false
+    val exactDescription: Boolean = false,
+    val uniqueVisible: Boolean = false
 )
 
 /** All Instagram-version/localization-sensitive selectors live here. */
@@ -76,6 +77,8 @@ interface AccessibilityAdapter {
     fun click(selector: NodeSelector, dryRun: Boolean): Boolean
     fun exists(selector: NodeSelector): Boolean
     fun scrollForward(dryRun: Boolean): Boolean
+    fun refreshFeed(): Boolean = false
+    fun tapPhotoEditorNext(): Boolean = false
     fun visibleActionHints(): List<String>
     fun isSelected(selector: NodeSelector): Boolean
     fun isChecked(selector: NodeSelector): Boolean
@@ -125,15 +128,35 @@ class AndroidAccessibilityAdapter : AccessibilityAdapter {
 
     override fun exists(selector: NodeSelector): Boolean = find(selector) != null
 
-    override fun scrollForward(dryRun: Boolean): Boolean {
+    override fun scrollForward(dryRun: Boolean): Boolean = swipeFeed(dryRun, 0.84f, 0.20f)
+
+    override fun refreshFeed(): Boolean = swipeFeed(false, 0.28f, 0.82f)
+
+    override fun tapPhotoEditorNext(): Boolean {
+        val currentService = service ?: return false
+        val root = currentService.rootInActiveWindow ?: return false
+        if (root.packageName?.toString() != INSTAGRAM_PACKAGE) return false
+        val bounds = Rect().also(root::getBoundsInScreen)
+        if (bounds.width() <= 0 || bounds.height() < bounds.width() * 1.5f) return false
+        // The photo editor sometimes omits Next from its accessibility tree.
+        val path = Path().apply {
+            moveTo(bounds.left + bounds.width() * 0.87f, bounds.top + bounds.height() * 0.94f)
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 60))
+            .build()
+        return currentService.dispatchGesture(gesture, null, null)
+    }
+
+    private fun swipeFeed(dryRun: Boolean, from: Float, to: Float): Boolean {
         val root = service?.rootInActiveWindow ?: return false
         if (dryRun) return true
         val bounds = Rect().also(root::getBoundsInScreen)
         if (bounds.width() <= 0 || bounds.height() <= 0) return false
         val x = bounds.left + bounds.width() * 0.62f
         val path = Path().apply {
-            moveTo(x, bounds.top + bounds.height() * 0.84f)
-            lineTo(x, bounds.top + bounds.height() * 0.20f)
+            moveTo(x, bounds.top + bounds.height() * from)
+            lineTo(x, bounds.top + bounds.height() * to)
         }
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 700))
@@ -166,8 +189,13 @@ class AndroidAccessibilityAdapter : AccessibilityAdapter {
         }
     }
 
-    private fun find(selector: NodeSelector): AccessibilityNodeInfo? =
-        service?.rootInActiveWindow?.let(::flatten)?.firstOrNull { matches(it, selector) }
+    private fun find(selector: NodeSelector): AccessibilityNodeInfo? {
+        val root = service?.rootInActiveWindow ?: return null
+        val nodes = flatten(root)
+        if (!selector.uniqueVisible) return nodes.firstOrNull { matches(it, selector) }
+        if (root.packageName?.toString() != INSTAGRAM_PACKAGE) return null
+        return nodes.singleOrNull { it.isVisibleToUser && matches(it, selector) }
+    }
 
     private fun flatten(root: AccessibilityNodeInfo): List<AccessibilityNodeInfo> {
         val result = ArrayList<AccessibilityNodeInfo>()
@@ -182,11 +210,14 @@ class AndroidAccessibilityAdapter : AccessibilityAdapter {
     private fun matches(node: AccessibilityNodeInfo, selector: NodeSelector): Boolean {
         val id = node.viewIdResourceName.orEmpty()
         val text = node.text?.toString()?.trim()?.lowercase().orEmpty()
+        val hint = if (selector.uniqueVisible && android.os.Build.VERSION.SDK_INT >= 26) {
+            node.hintText?.toString()?.trim()?.lowercase().orEmpty()
+        } else ""
         val description = node.contentDescription?.toString()?.trim()?.lowercase().orEmpty()
         val className = node.className?.toString().orEmpty()
         val identityMatch =
             (selector.viewIds.isNotEmpty() && id in selector.viewIds) ||
-            (selector.texts.isNotEmpty() && selector.texts.any { if (selector.exactText) text == it else text == it || text.contains(it) }) ||
+            (selector.texts.isNotEmpty() && selector.texts.any { if (selector.exactText) text == it || hint == it else text.contains(it) }) ||
             (selector.descriptions.isNotEmpty() && selector.descriptions.any { if (selector.exactDescription) description == it else description == it || description.contains(it) })
         val structuralMatch = selector.classNames.isEmpty() || className in selector.classNames
         return identityMatch && structuralMatch &&

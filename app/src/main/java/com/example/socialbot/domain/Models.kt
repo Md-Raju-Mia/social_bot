@@ -8,7 +8,7 @@ enum class AutomationState {
 }
 
 enum class ScreenType { HOME, LOGIN, OTP, SECURITY_CHECK, UNKNOWN }
-enum class TaskType { LOGIN_CHECK, OPEN_PROFILE, SCROLL_AND_LIKE }
+enum class TaskType { LOGIN_CHECK, OPEN_PROFILE, SCROLL_AND_LIKE, POST_PHOTO, FEED_SESSION }
 enum class ResultStatus { SUCCESS, FAILED, CANCELLED, NEEDS_USER_ACTION }
 
 data class Credentials(val identifier: CharArray, val password: CharArray) {
@@ -22,7 +22,8 @@ data class AutomationTask(
     val targetUsername: String? = null,
     val maxPosts: Int = 1,
     val maxLikes: Int = 1,
-    val delayMs: Long = 2_500
+    val delayMs: Long = 2_500,
+    val approvedPhotos: List<String> = emptyList()
 )
 
 sealed interface AutomationEvent {

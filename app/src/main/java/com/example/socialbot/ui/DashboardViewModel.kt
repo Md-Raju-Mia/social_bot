@@ -1,5 +1,7 @@
 package com.example.socialbot.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.socialbot.automation.AutomationController
@@ -27,9 +29,10 @@ class DashboardViewModel @Inject constructor(
     }
     fun clearCredentials() = vault.clear()
     fun start(dryRun: Boolean) = controller.start(dryRun)
+    fun startFeedSession(photos: List<Uri>) = controller.startFeedSession(photos)
     fun openProfile(username: String, dryRun: Boolean) = controller.openProfile(username, dryRun)
-    fun scrollAndLike(maxPosts: Int, maxLikes: Int, delayMs: Long, dryRun: Boolean) =
-        controller.scrollAndLike(maxPosts, maxLikes, delayMs, dryRun)
+    fun scrollAndLike(dryRun: Boolean) = controller.scrollAndLike(dryRun)
+    fun postPhoto(intent: Intent, caption: String) = controller.postPhoto(intent, caption)
     fun stop() = controller.stop()
     fun emergencyStop() = controller.emergencyStop()
     fun submitOtp(code: String) = controller.submitOtp(code.toCharArray())

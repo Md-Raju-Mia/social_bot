@@ -2,12 +2,14 @@ package com.example.socialbot.ui
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
-import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -40,6 +42,30 @@ fun SocialBotAppUi(vm: DashboardViewModel = hiltViewModel()) {
     MaterialTheme(colorScheme = lightColorScheme()) {
         var page by rememberSaveable { mutableStateOf(Page.DASHBOARD) }
         val status by vm.status.collectAsStateWithLifecycle()
+        val context = LocalContext.current
+        val accessibilityEnabled = rememberAccessibilityEnabled(context)
+        val preferences = remember(context) { context.getSharedPreferences("onboarding", Context.MODE_PRIVATE) }
+        var showOnboarding by rememberSaveable {
+            mutableStateOf(!preferences.getBoolean("accessibility_explained", false))
+        }
+        if (showOnboarding && accessibilityEnabled == false) {
+            fun dismissOnboarding() {
+                preferences.edit().putBoolean("accessibility_explained", true).apply()
+                showOnboarding = false
+            }
+            AlertDialog(
+                onDismissRequest = ::dismissOnboarding,
+                title = { Text("Enable Instagram automation") },
+                text = { Text("Social Bot uses Accessibility to read Instagram controls and tap them during tasks you start. To enable it, turn on Social Bot in Android Accessibility settings.") },
+                confirmButton = {
+                    Button(onClick = {
+                        dismissOnboarding()
+                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    }) { Text("Open Accessibility settings") }
+                },
+                dismissButton = { TextButton(onClick = ::dismissOnboarding) { Text("Later") } }
+            )
+        }
         Scaffold(
             topBar = { TopAppBar(title = { Text("Instagram Task Assistant") }) },
             bottomBar = {
@@ -55,7 +81,7 @@ fun SocialBotAppUi(vm: DashboardViewModel = hiltViewModel()) {
             Box(Modifier.padding(padding).fillMaxSize()) {
                 when (page) {
                     Page.SETUP -> SetupScreen(vm)
-                    Page.DASHBOARD -> if (status.state == AutomationState.WAITING_FOR_USER_OTP) OtpScreen(vm) else DashboardScreen(vm)
+                    Page.DASHBOARD -> if (status.state == AutomationState.WAITING_FOR_USER_OTP) OtpScreen(vm) else DashboardScreen(vm, accessibilityEnabled == true)
                     Page.LOGS -> LogsScreen(vm)
                 }
             }
@@ -85,7 +111,7 @@ private fun SetupScreen(vm: DashboardViewModel) {
             Spacer(Modifier.width(8.dp))
             TextButton(enabled = saved, onClick = { vm.clearCredentials(); saved = false }) { Text("Clear") }
         }
-        item { StatusRow("Accessibility service", accessibilityEnabled) }
+        item { StatusRow("Accessibility service", accessibilityEnabled == true) }
         item { Button(onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Open Accessibility settings") } }
         item { StatusRow("Notification permission", notificationAllowed) }
         item { Button(onClick = { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }) { Text("Open notification settings") } }
@@ -98,48 +124,39 @@ private fun SetupScreen(vm: DashboardViewModel) {
 }
 
 @Composable
-private fun DashboardScreen(vm: DashboardViewModel) {
+private fun DashboardScreen(vm: DashboardViewModel, accessibilityEnabled: Boolean) {
+    val context = LocalContext.current
     val status by vm.status.collectAsStateWithLifecycle()
-    var dryRun by rememberSaveable { mutableStateOf(true) }
-    var targetUsername by rememberSaveable { mutableStateOf("") }
-    var maxPosts by rememberSaveable { mutableStateOf("5") }
-    var maxLikes by rememberSaveable { mutableStateOf("2") }
-    var confirmed by rememberSaveable { mutableStateOf(false) }
+    val idle = status.state in setOf(
+        AutomationState.IDLE, AutomationState.COMPLETED, AutomationState.FAILED,
+        AutomationState.CANCELLED, AutomationState.NEEDS_USER_ACTION
+    )
+    val pickSessionPhotos = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(20)
+    ) { photos -> if (idle && accessibilityEnabled) vm.startFeedSession(photos) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Dashboard", style = MaterialTheme.typography.titleLarge)
-        Text("State: ${status.state}")
-        Text("Current task: ${status.taskId ?: "None"}")
-        Text("Last result: ${status.message}")
-        status.pendingUserAction?.let { Text("Pending: $it", color = MaterialTheme.colorScheme.error) }
-        Row(verticalAlignment = Alignment.CenterVertically) { Switch(dryRun, { dryRun = it }); Spacer(Modifier.width(8.dp)); Text("Safe preview (scrolls, never likes)") }
-        Button(onClick = { vm.start(dryRun) }, enabled = status.state !in setOf(AutomationState.OPENING_INSTAGRAM, AutomationState.DETECTING_SCREEN, AutomationState.ENTERING_CREDENTIALS, AutomationState.WAITING_FOR_LOGIN_RESULT, AutomationState.SUBMITTING_OTP)) { Text("Start Instagram Task") }
-        OutlinedTextField(
-            value = targetUsername,
-            onValueChange = { targetUsername = it.trim().take(31) },
-            label = { Text("Target Instagram username") },
-            placeholder = { Text("example_user") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+        Text(
+            status.pendingUserAction ?: status.message,
+            style = MaterialTheme.typography.titleMedium
         )
-        Button(
-            onClick = { vm.openProfile(targetUsername, dryRun) },
-            enabled = targetUsername.isNotBlank() && status.state !in setOf(AutomationState.OPENING_INSTAGRAM, AutomationState.DETECTING_SCREEN, AutomationState.ENTERING_CREDENTIALS, AutomationState.WAITING_FOR_LOGIN_RESULT, AutomationState.EXECUTING_TASK, AutomationState.SUBMITTING_OTP)
-        ) { Text("Open Profile") }
-        HorizontalDivider()
-        Text("Scroll & Like", style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(maxPosts, { maxPosts = it.filter(Char::isDigit).take(2) }, label = { Text("Posts (1–20)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-            OutlinedTextField(maxLikes, { maxLikes = it.filter(Char::isDigit).take(2) }, label = { Text("Likes") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+        when {
+            !idle -> Button(
+                onClick = vm::stop,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+            ) { Text("Stop bot") }
+            !accessibilityEnabled -> Button(
+                onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            ) { Text("Enable Accessibility") }
+            else -> {
+                Button(onClick = {
+                    pickSessionPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }) { Text("Start bot") }
+                Text(
+                    "Choose photos once for this session. The bot opens Instagram, scrolls, likes, and posts one photo per round.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(confirmed, { confirmed = it }); Text("Confirm this limited batch") }
-        Button(
-            enabled = confirmed && (maxPosts.toIntOrNull() ?: 0) in 1..20 && (maxLikes.toIntOrNull() ?: -1) in 0..(maxPosts.toIntOrNull() ?: 0),
-            onClick = { vm.scrollAndLike(maxPosts.toInt(), maxLikes.toInt(), 2_500, dryRun) }
-        ) { Text("Run Scroll & Like") }
-        OutlinedButton(onClick = vm::stop) { Text("Stop") }
-        Button(onClick = vm::emergencyStop, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text("EMERGENCY STOP") }
-        HorizontalDivider()
-        Text("Batch limits: max 20 posts; Like is verified before continuing. Stop/Emergency Stop cancels immediately.", style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -171,8 +188,8 @@ private fun LogsScreen(vm: DashboardViewModel) {
 }
 
 @Composable
-private fun rememberAccessibilityEnabled(context: Context): Boolean {
-    var enabled by remember { mutableStateOf(false) }
+private fun rememberAccessibilityEnabled(context: Context): Boolean? {
+    var enabled by remember { mutableStateOf<Boolean?>(null) }
     LifecycleResumeEffect(context) {
         val manager = context.getSystemService(AccessibilityManager::class.java)
         enabled = manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)

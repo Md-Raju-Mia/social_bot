@@ -34,11 +34,42 @@ class PostPhotoActionTest {
         assertEquals(listOf("tap next", "Test caption", "share"), adapter.actions)
     }
 
-    private class PostAdapter(private val confirmPublication: Boolean, private val exposesNext: Boolean = true) :
+    @Test fun `falls back when Instagram accepts Next without changing screens`() = runBlocking {
+        val adapter = PostAdapter(confirmPublication = true, advancesOnClick = false)
+        val result = PostPhotoAction(adapter).execute("Test caption") {}
+
+        assertTrue(result is ActionResult.Success)
+        assertEquals(listOf("next", "tap next", "Test caption", "share"), adapter.actions)
+    }
+
+    @Test fun `closes the caption keyboard before tapping Share`() = runBlocking {
+        val adapter = PostAdapter(confirmPublication = true, keyboardAfterCaption = true)
+        val result = PostPhotoAction(adapter).execute("Test caption") {}
+
+        assertTrue(result is ActionResult.Success)
+        assertEquals(listOf("next", "Test caption", "dismiss keyboard", "share"), adapter.actions)
+    }
+
+    @Test fun `skips Facebook sharing and confirms the Instagram post`() = runBlocking {
+        val adapter = PostAdapter(confirmPublication = true, offersFacebookSharing = true)
+        val result = PostPhotoAction(adapter).execute("Test caption") {}
+
+        assertTrue(result is ActionResult.Success)
+        assertEquals(listOf("next", "Test caption", "share", "not now"), adapter.actions)
+    }
+
+    private class PostAdapter(
+        private val confirmPublication: Boolean,
+        private val exposesNext: Boolean = true,
+        private val advancesOnClick: Boolean = true,
+        private val keyboardAfterCaption: Boolean = false,
+        private val offersFacebookSharing: Boolean = false
+    ) :
         AccessibilityAdapter by FakeAccessibilityAdapter() {
         val actions = mutableListOf<String>()
         private var screen = "editor"
         private var caption = ""
+        private var keyboardOpen = false
 
         override fun activePackage(): String =
             if (screen == "other app") "com.example.other" else INSTAGRAM_PACKAGE
@@ -47,33 +78,52 @@ class PostPhotoActionTest {
             "editor" -> (exposesNext && "next" in selector.texts) ||
                 "filter" in selector.texts || "overlay" in selector.texts
             "composer" -> "new post" in selector.texts || "write a caption" in selector.texts ||
-                "share" in selector.texts || (caption.isNotEmpty() && caption.lowercase() in selector.texts)
+                (!keyboardOpen && "share" in selector.texts) ||
+                (caption.isNotEmpty() && caption.lowercase() in selector.texts)
             "posted" -> "post shared" in selector.texts
+            "facebook prompt" -> "share your posts to facebook too" in selector.texts || "not now" in selector.texts
             else -> false
         }
 
         override fun setText(selector: NodeSelector, text: CharArray, dryRun: Boolean): Boolean {
             if (screen != "composer" || "write a caption" !in selector.texts) return false
             caption = text.concatToString()
+            keyboardOpen = keyboardAfterCaption
             actions += caption
+            return true
+        }
+
+        override fun dismissInstagramKeyboard(): Boolean {
+            if (!keyboardOpen) return false
+            keyboardOpen = false
+            actions += "dismiss keyboard"
             return true
         }
 
         override fun click(selector: NodeSelector, dryRun: Boolean): Boolean = when {
             screen == "editor" && exposesNext && "next" in selector.texts -> {
                 actions += "next"
-                screen = "composer"
+                if (advancesOnClick) screen = "composer"
                 true
             }
             screen == "composer" && "share" in selector.texts && caption.isNotEmpty() -> {
                 actions += "share"
-                screen = if (confirmPublication) "posted" else "other app"
+                screen = when {
+                    offersFacebookSharing -> "facebook prompt"
+                    confirmPublication -> "posted"
+                    else -> "other app"
+                }
+                true
+            }
+            screen == "facebook prompt" && "not now" in selector.texts -> {
+                actions += "not now"
+                screen = "posted"
                 true
             }
             else -> false
         }
 
-        override fun tapPhotoEditorNext(): Boolean {
+        override suspend fun tapPhotoEditorNext(): Boolean {
             if (screen != "editor") return false
             actions += "tap next"
             screen = "composer"

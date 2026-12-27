@@ -22,10 +22,17 @@ class PostPhotoAction @Inject constructor(private val adapter: AccessibilityAdap
 
         if (!isComposer()) {
             currentCoroutineContext().ensureActive()
-            if (!isPhotoEditor() ||
-                !(adapter.click(next, false) || (isPhotoEditor() && adapter.tapPhotoEditorNext())) ||
-                !await(8_000, ::isComposer)) {
-                return ActionResult.NeedsUser("Instagram’s New post screen could not be opened.")
+            val clicked = isPhotoEditor() && adapter.click(next, false)
+            if (!clicked || !await(1_500, ::isComposer)) {
+                currentCoroutineContext().ensureActive()
+                if (!isComposer() && isPhotoEditor() && !adapter.tapPhotoEditorNext()) {
+                    return ActionResult.NeedsUser("Instagram’s editor stayed open. The toolbar-based Next tap could not be completed.")
+                }
+                if (!await(8_000, ::isComposer)) {
+                    val detail = if (isPhotoEditor()) "The editor stayed open after Next."
+                    else "The caption screen could not be recognized."
+                    return ActionResult.NeedsUser("Instagram’s New post screen could not be opened. $detail")
+                }
             }
         }
 
@@ -43,16 +50,42 @@ class PostPhotoAction @Inject constructor(private val adapter: AccessibilityAdap
                 return ActionResult.NeedsUser("Instagram’s caption could not be filled.")
             }
         }
-        if (!await(5_000) { isComposer() && adapter.exists(captionValue) && adapter.exists(share) }) {
-            return ActionResult.NeedsUser("Could not verify the caption and Share button. Review the draft in Instagram.")
+        if (!await(5_000) { isComposer() && adapter.exists(captionValue) }) {
+            return ActionResult.NeedsUser("Could not verify the caption. Review the draft in Instagram.")
+        }
+        currentCoroutineContext().ensureActive()
+        if (isComposer() && adapter.exists(captionValue)) {
+            adapter.dismissInstagramKeyboard()
+        }
+        fun findShare() = shareSelectors.firstOrNull(adapter::exists)
+        if (!await(5_000) { isComposer() && adapter.exists(captionValue) && findShare() != null }) {
+            return ActionResult.NeedsUser("Caption verified, but the Share button did not become available.")
         }
 
         currentCoroutineContext().ensureActive()
+        val shareControl = findShare()
         onSharing()
-        if (!isComposer() || !adapter.exists(captionValue) || !adapter.click(share, false)) {
+        if (!isComposer() || !adapter.exists(captionValue) || shareControl == null || !adapter.click(shareControl, false)) {
             return ActionResult.NeedsUser("Share could not be confirmed. Check Instagram before trying again.")
         }
-        val published = await(25_000) { !isComposer() && adapter.exists(posted) }
+        var confirmed = false
+        val resultAppeared = await(25_000) {
+            confirmed = !isComposer() && adapter.exists(posted)
+            confirmed || adapter.exists(facebookPrompt)
+        }
+        val published = when {
+            !resultAppeared -> false
+            confirmed -> true
+            else -> {
+                currentCoroutineContext().ensureActive()
+                if (adapter.exists(facebookPrompt) && !adapter.click(skipFacebook, false)) {
+                    return ActionResult.NeedsUser("Instagram asked to share to Facebook too. Choose Not now, then check your Instagram feed.")
+                }
+                await(25_000) {
+                    !adapter.exists(facebookPrompt) && !isComposer() && adapter.exists(posted)
+                }
+            }
+        }
         return if (published) ActionResult.Success("Photo published to Instagram Feed.")
         else ActionResult.NeedsUser("Share was tapped, but Instagram didn’t confirm publication. Check your feed before retrying.")
     }
@@ -98,7 +131,17 @@ class PostPhotoAction @Inject constructor(private val adapter: AccessibilityAdap
             viewIds = setOf("com.instagram.android:id/caption_text_view", "com.instagram.android:id/caption_input_text"),
             editable = true
         )
-        val share = label("share", "শেয়ার", clickable = true)
+        val share = label("share", "শেয়ার")
+        val shareSelectors = listOf(
+            share.copy(texts = emptySet(), descriptions = emptySet(), viewIds = setOf(
+                "com.instagram.android:id/share_button",
+                "com.instagram.android:id/creation_share_button"
+            )),
+            share.copy(descriptions = emptySet()),
+            share.copy(texts = emptySet())
+        )
         val posted = label("post shared", "your post was shared", "your post has been shared", "পোস্ট শেয়ার করা হয়েছে")
+        val facebookPrompt = label("share your posts to facebook too")
+        val skipFacebook = label("not now", "এখন নয়").copy(descriptions = emptySet())
     }
 }

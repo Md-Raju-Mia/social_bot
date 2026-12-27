@@ -1,11 +1,16 @@
 package com.example.socialbot.accessibility
 
 import android.accessibilityservice.GestureDescription
+import android.accessibilityservice.AccessibilityService
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import com.example.socialbot.domain.ScreenType
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class NodeSelector(
     val viewIds: Set<String> = emptySet(),
@@ -78,7 +83,8 @@ interface AccessibilityAdapter {
     fun exists(selector: NodeSelector): Boolean
     fun scrollForward(dryRun: Boolean): Boolean
     fun refreshFeed(): Boolean = false
-    fun tapPhotoEditorNext(): Boolean = false
+    suspend fun tapPhotoEditorNext(): Boolean = false
+    fun dismissInstagramKeyboard(): Boolean = false
     fun visibleActionHints(): List<String>
     fun isSelected(selector: NodeSelector): Boolean
     fun isChecked(selector: NodeSelector): Boolean
@@ -123,6 +129,7 @@ class AndroidAccessibilityAdapter : AccessibilityAdapter {
     override fun click(selector: NodeSelector, dryRun: Boolean): Boolean {
         var node = find(selector) ?: return false
         while (!node.isClickable && node.parent != null) node = node.parent
+        if (selector.uniqueVisible && (!node.isClickable || !node.isVisibleToUser)) return false
         return dryRun || (node.isEnabled && node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
     }
 
@@ -132,20 +139,50 @@ class AndroidAccessibilityAdapter : AccessibilityAdapter {
 
     override fun refreshFeed(): Boolean = swipeFeed(false, 0.28f, 0.82f)
 
-    override fun tapPhotoEditorNext(): Boolean {
+    override fun dismissInstagramKeyboard(): Boolean {
+        val currentService = service ?: return false
+        if (activePackage() != INSTAGRAM_PACKAGE ||
+            currentService.windows.none { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }) return false
+        return currentService.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+    }
+
+    override suspend fun tapPhotoEditorNext(): Boolean {
         val currentService = service ?: return false
         val root = currentService.rootInActiveWindow ?: return false
         if (root.packageName?.toString() != INSTAGRAM_PACKAGE) return false
         val bounds = Rect().also(root::getBoundsInScreen)
         if (bounds.width() <= 0 || bounds.height() < bounds.width() * 1.5f) return false
-        // The photo editor sometimes omits Next from its accessibility tree.
+        // Anchor to the editor toolbar so system bars and window insets do not shift the tap.
+        val ratio = find(NodeSelector(
+            texts = setOf("ratio", "অনুপাত"), exactText = true, uniqueVisible = true
+        )) ?: return false
+        val toolbarLabel = Rect().also(ratio::getBoundsInScreen)
+        if (toolbarLabel.isEmpty ||
+            toolbarLabel.centerX() < bounds.left + bounds.width() * 0.75f ||
+            toolbarLabel.centerY() < bounds.top + bounds.height() * 0.65f) return false
+        val x = toolbarLabel.exactCenterX() - bounds.width() * 0.025f
+        val y = toolbarLabel.exactCenterY() + bounds.width() * 0.163f
+        if (!bounds.contains(x.toInt(), y.toInt())) return false
         val path = Path().apply {
-            moveTo(bounds.left + bounds.width() * 0.87f, bounds.top + bounds.height() * 0.94f)
+            moveTo(x, y)
         }
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 60))
             .build()
-        return currentService.dispatchGesture(gesture, null, null)
+        return withTimeoutOrNull(1_500) {
+            suspendCancellableCoroutine { continuation ->
+                val callback = object : android.accessibilityservice.AccessibilityService.GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription) {
+                        if (continuation.isActive) continuation.resume(true)
+                    }
+
+                    override fun onCancelled(gestureDescription: GestureDescription) {
+                        if (continuation.isActive) continuation.resume(false)
+                    }
+                }
+                if (!currentService.dispatchGesture(gesture, callback, null)) continuation.resume(false)
+            }
+        } ?: false
     }
 
     private fun swipeFeed(dryRun: Boolean, from: Float, to: Float): Boolean {

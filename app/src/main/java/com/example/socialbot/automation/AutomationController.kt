@@ -240,8 +240,10 @@ class AutomationController @Inject constructor(
         val photos = task.approvedPhotos
         for ((index, photo) in photos.withIndex()) {
             val round = "Round ${index + 1}/${photos.size}"
+            val postReference = "Photo ${index + 1}/${photos.size} · ${task.id.take(8)}"
+            val caption = "$postReference\n$POST_CAPTION"
             val uri = Uri.parse(photo)
-            val intent = instagramFeedIntent(context, uri, context.contentResolver.getType(uri) ?: "image/*")
+            val intent = instagramFeedIntent(context, uri, context.contentResolver.getType(uri) ?: "image/*", caption)
                 ?: return needsUser(task, "$round: Instagram Feed could not open the approved photo.")
             update(AutomationState.EXECUTING_TASK, "$round: scrolling and liking feed posts", task)
             when (val result = scrollAndLikeAction.execute(20, 10, task.delayMs, false, scanFullBatch = true)) {
@@ -253,15 +255,19 @@ class AutomationController @Inject constructor(
             withContext(Dispatchers.Main.immediate) {
                 context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
-            when (val result = postPhotoAction.execute(POST_CAPTION) {
+            when (val result = postPhotoAction.execute(caption, postReference) {
                 update(AutomationState.VERIFYING_RESULT, "$round: submitting the photo", task)
             }) {
                 is ActionResult.NeedsUser -> return needsUser(task, "$round: ${result.message}")
                 is ActionResult.Success -> logs.record(task.type, ResultStatus.SUCCESS, "$round: ${result.message}")
             }
             if (index < photos.lastIndex) {
-                if (awaitKnownScreen() != ScreenType.HOME ||
-                    !adapter.click(InstagramSelectors.homeTab, false)) {
+                val homeAvailable = withTimeoutOrNull(8_000) {
+                    while (adapter.activePackage() == INSTAGRAM_PACKAGE &&
+                        !adapter.exists(InstagramSelectors.homeTab)) delay(150)
+                    adapter.activePackage() == INSTAGRAM_PACKAGE && adapter.exists(InstagramSelectors.homeTab)
+                } == true
+                if (!homeAvailable || !adapter.click(InstagramSelectors.homeTab, false)) {
                     return needsUser(task, "$round: photo posted, but Instagram Home could not be reopened.")
                 }
                 delay(900)

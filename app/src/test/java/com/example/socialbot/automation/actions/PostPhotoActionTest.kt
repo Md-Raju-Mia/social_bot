@@ -58,12 +58,21 @@ class PostPhotoActionTest {
         assertEquals(listOf("next", "Test caption", "share", "not now"), adapter.actions)
     }
 
+    @Test fun `confirms the new photo from its feed reference when the success message is absent`() = runBlocking {
+        val adapter = PostAdapter(confirmPublication = true, confirmsInFeed = true)
+        val result = PostPhotoAction(adapter).execute("Photo 1/3 · abcdef12\nTest caption", "Photo 1/3 · abcdef12") {}
+
+        assertTrue(result is ActionResult.Success)
+        assertEquals(listOf("next", "Photo 1/3 · abcdef12\nTest caption", "share", "reveal caption"), adapter.actions)
+    }
+
     private class PostAdapter(
         private val confirmPublication: Boolean,
         private val exposesNext: Boolean = true,
         private val advancesOnClick: Boolean = true,
         private val keyboardAfterCaption: Boolean = false,
-        private val offersFacebookSharing: Boolean = false
+        private val offersFacebookSharing: Boolean = false,
+        private val confirmsInFeed: Boolean = false
     ) :
         AccessibilityAdapter by FakeAccessibilityAdapter() {
         val actions = mutableListOf<String>()
@@ -81,6 +90,8 @@ class PostPhotoActionTest {
                 (!keyboardOpen && "share" in selector.texts) ||
                 (caption.isNotEmpty() && caption.lowercase() in selector.texts)
             "posted" -> "post shared" in selector.texts
+            "feed photo" -> "home" in selector.descriptions || "view insights" in selector.texts
+            "feed caption" -> "home" in selector.descriptions || "photo 1/3 · abcdef12" in selector.texts
             "facebook prompt" -> "share your posts to facebook too" in selector.texts || "not now" in selector.texts
             else -> false
         }
@@ -110,6 +121,7 @@ class PostPhotoActionTest {
                 actions += "share"
                 screen = when {
                     offersFacebookSharing -> "facebook prompt"
+                    confirmsInFeed -> "feed photo"
                     confirmPublication -> "posted"
                     else -> "other app"
                 }
@@ -121,6 +133,13 @@ class PostPhotoActionTest {
                 true
             }
             else -> false
+        }
+
+        override fun scrollForward(dryRun: Boolean): Boolean {
+            if (screen != "feed photo") return false
+            actions += "reveal caption"
+            screen = "feed caption"
+            return true
         }
 
         override suspend fun tapPhotoEditorNext(): Boolean {

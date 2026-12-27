@@ -17,7 +17,8 @@ class FakeAccessibilityAdapter(
     override fun click(selector: NodeSelector, dryRun: Boolean): Boolean {
         intendedActions += "CLICK(dryRun=$dryRun)"; return true
     }
-    override fun exists(selector: NodeSelector) = true
+    override fun exists(selector: NodeSelector) =
+        selector.texts.none { it == "remind me later" || it == "no, thanks" }
     override fun scrollForward(dryRun: Boolean): Boolean { intendedActions += "SCROLL(dryRun=$dryRun)"; signature++; return true }
     override fun visibleActionHints() = listOf("like")
     override fun isSelected(selector: NodeSelector) = true

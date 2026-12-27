@@ -21,7 +21,8 @@ data class NodeSelector(
     val clickable: Boolean? = null,
     val exactText: Boolean = false,
     val exactDescription: Boolean = false,
-    val uniqueVisible: Boolean = false
+    val uniqueVisible: Boolean = false,
+    val requireUnselected: Boolean = false
 )
 
 /** All Instagram-version/localization-sensitive selectors live here. */
@@ -61,8 +62,8 @@ object InstagramSelectors {
         clickable = true
     )
     val like = NodeSelector(
-        viewIds = setOf("com.instagram.android:id/row_feed_button_like", "com.instagram.android:id/like_button"),
-        descriptions = setOf("like", "like button", "লাইক", "লাইক বাটন"), clickable = true, exactDescription = true
+        descriptions = setOf("like", "like button", "লাইক", "লাইক বাটন"),
+        clickable = true, exactDescription = true, requireUnselected = true
     )
     val unlike = NodeSelector(
         descriptions = setOf("unlike", "unlike button", "remove like", "লাইক সরান", "লাইক সরানোর বাটন"),
@@ -128,7 +129,9 @@ class AndroidAccessibilityAdapter : AccessibilityAdapter {
 
     override fun click(selector: NodeSelector, dryRun: Boolean): Boolean {
         var node = find(selector) ?: return false
+        if (selector.requireUnselected && (!node.refresh() || !matches(node, selector))) return false
         while (!node.isClickable && node.parent != null) node = node.parent
+        if (selector.requireUnselected && (node.isSelected || node.isChecked || !node.isVisibleToUser)) return false
         if (selector.uniqueVisible && (!node.isClickable || !node.isVisibleToUser)) return false
         return dryRun || (node.isEnabled && node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
     }
@@ -258,6 +261,7 @@ class AndroidAccessibilityAdapter : AccessibilityAdapter {
             (selector.descriptions.isNotEmpty() && selector.descriptions.any { if (selector.exactDescription) description == it else description == it || description.contains(it) })
         val structuralMatch = selector.classNames.isEmpty() || className in selector.classNames
         return identityMatch && structuralMatch &&
+            (!selector.requireUnselected || (node.isVisibleToUser && !node.isSelected && !node.isChecked)) &&
             (selector.editable == null || node.isEditable == selector.editable) &&
             (selector.clickable == null || node.isClickable == selector.clickable || node.parent?.isClickable == selector.clickable)
     }

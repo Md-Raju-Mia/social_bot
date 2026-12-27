@@ -10,13 +10,13 @@ import com.example.socialbot.accessibility.AndroidAccessibilityAdapter.Companion
 internal const val POST_CAPTION = "A little moment from today.\nMaking memories along the way."
 private const val INSTAGRAM_FEED_ACTIVITY = "com.instagram.share.handleractivity.ShareHandlerActivity"
 
-internal fun instagramFeedIntent(context: Context, photo: Uri, mimeType: String): Intent? {
+internal fun instagramFeedIntent(context: Context, photo: Uri, mimeType: String, caption: String = POST_CAPTION): Intent? {
     val intent = Intent(Intent.ACTION_SEND).apply {
         setPackage(INSTAGRAM_PACKAGE)
         type = mimeType
         clipData = ClipData.newRawUri("Photo", photo)
         putExtra(Intent.EXTRA_STREAM, photo)
-        putExtra(Intent.EXTRA_TEXT, POST_CAPTION)
+        putExtra(Intent.EXTRA_TEXT, caption)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     val packageManager = context.packageManager

@@ -3,6 +3,7 @@ package com.example.socialbot.automation.actions
 import com.example.socialbot.accessibility.AccessibilityAdapter
 import com.example.socialbot.accessibility.AndroidAccessibilityAdapter.Companion.INSTAGRAM_PACKAGE
 import com.example.socialbot.accessibility.NodeSelector
+import com.example.socialbot.accessibility.InstagramSelectors
 import javax.inject.Inject
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -10,7 +11,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 
 class PostPhotoAction @Inject constructor(private val adapter: AccessibilityAdapter) {
-    suspend fun execute(caption: String, onSharing: () -> Unit): ActionResult {
+    suspend fun execute(caption: String, postReference: String? = null, onSharing: () -> Unit): ActionResult {
         val captionValue = NodeSelector(
             texts = setOf(caption.lowercase()), exactText = true, uniqueVisible = true
         )
@@ -68,9 +69,25 @@ class PostPhotoAction @Inject constructor(private val adapter: AccessibilityAdap
         if (!isComposer() || !adapter.exists(captionValue) || shareControl == null || !adapter.click(shareControl, false)) {
             return ActionResult.NeedsUser("Share could not be confirmed. Check Instagram before trying again.")
         }
+        val feedReference = postReference?.lowercase()?.let {
+            NodeSelector(texts = setOf(it), descriptions = setOf(it), editable = false, uniqueVisible = true)
+        }
+        var checkedBelowPhoto = false
+        fun publishedInInstagram(): Boolean {
+            if (isComposer()) return false
+            if (adapter.exists(posted)) return true
+            if (feedReference == null || !adapter.exists(InstagramSelectors.homeTab)) return false
+            if (adapter.exists(feedReference.copy(descriptions = emptySet())) ||
+                adapter.exists(feedReference.copy(texts = emptySet()))) return true
+            if (!checkedBelowPhoto && adapter.exists(viewInsights)) {
+                checkedBelowPhoto = true
+                adapter.scrollForward(false)
+            }
+            return false
+        }
         var confirmed = false
         val resultAppeared = await(25_000) {
-            confirmed = !isComposer() && adapter.exists(posted)
+            confirmed = !adapter.exists(facebookPrompt) && publishedInInstagram()
             confirmed || adapter.exists(facebookPrompt)
         }
         val published = when {
@@ -82,7 +99,7 @@ class PostPhotoAction @Inject constructor(private val adapter: AccessibilityAdap
                     return ActionResult.NeedsUser("Instagram asked to share to Facebook too. Choose Not now, then check your Instagram feed.")
                 }
                 await(25_000) {
-                    !adapter.exists(facebookPrompt) && !isComposer() && adapter.exists(posted)
+                    !adapter.exists(facebookPrompt) && publishedInInstagram()
                 }
             }
         }
@@ -141,6 +158,7 @@ class PostPhotoAction @Inject constructor(private val adapter: AccessibilityAdap
             share.copy(texts = emptySet())
         )
         val posted = label("post shared", "your post was shared", "your post has been shared", "পোস্ট শেয়ার করা হয়েছে")
+        val viewInsights = label("view insights", "ইনসাইট দেখুন").copy(descriptions = emptySet())
         val facebookPrompt = label("share your posts to facebook too")
         val skipFacebook = label("not now", "এখন নয়").copy(descriptions = emptySet())
     }
